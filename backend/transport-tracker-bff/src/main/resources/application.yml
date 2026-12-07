@@ -46,6 +46,16 @@ resilience4j:
         waitDurationInOpenState: 30s
         permittedNumberOfCallsInHalfOpenState: 2
         registerHealthIndicator: true
+      # Transit.land (bus): its own instance so an MTA outage does not block buses and vice versa.
+      # One background fetch = 3 calls (trip_updates, vehicle_positions, alerts), so 6 calls = 2 fetch
+      # cycles before the failure rate is judged, and 3 half-open calls = exactly one probe cycle.
+      transitLand:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 6
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 3
+        registerHealthIndicator: true
   retry:
     instances:
       transitApi:
@@ -86,7 +96,9 @@ app:
     transit-land:
       base-url: ${TRANSIT_LAND_BASE_URL:https://transit.land/api/v2/rest}
       api-key: ${TRANSIT_LAND_API_KEY:BHJjJDbxPohf0MzTGO2iIyWIoWtSGzOn}
-      timeout-seconds: 5
+      timeout-seconds: 60
+      # Bus data older than this (since the last SUCCESSFUL fetch) is not served as LIVE
+      max-age-seconds: ${TRANSIT_LAND_MAX_AGE_SECONDS:90}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:3000}
   rate-limit:

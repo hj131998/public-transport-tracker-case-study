@@ -1,0 +1,11 @@
+# Keep the build context small and stop host files overwriting what `npm ci` installs in the image
+node_modules
+dist
+.vite
+coverage
+.env
+.env.*
+npm-debug.log*
+*.log
+.vscode
+.git

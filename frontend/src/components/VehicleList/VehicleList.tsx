@@ -6,9 +6,10 @@ interface Props {
   vehicles: VehiclePosition[];
   onSelect?: (vehicle: VehiclePosition) => void;
   selectedId?: string;
+  isSubway?: boolean;
 }
 
-export default function VehicleList({ vehicles, onSelect, selectedId }: Props) {
+export default function VehicleList({ vehicles, onSelect, selectedId, isSubway = false }: Props) {
   const [sortBy, setSortBy] = useState<'eta' | 'delay' | 'crowding'>('eta');
 
   const sorted = [...vehicles].sort((a, b) => {
@@ -23,7 +24,7 @@ export default function VehicleList({ vehicles, onSelect, selectedId }: Props) {
   if (vehicles.length === 0) {
     return (
       <div className="text-center py-10 text-gray-400">
-        <span className="text-4xl block mb-2">🚌</span>
+        <span className="text-4xl block mb-2">{isSubway ? '🚇' : '🚌'}</span>
         <p className="text-sm">No vehicles found for this route</p>
       </div>
     );
@@ -60,7 +61,7 @@ export default function VehicleList({ vehicles, onSelect, selectedId }: Props) {
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-lg">🚌</span>
+                <span className="text-lg">{isSubway ? '🚇' : '🚌'}</span>
                 <div>
                   <p className="text-sm font-semibold text-gray-800">{v.vehicleId}</p>
                   <p className="text-xs text-gray-500">→ {v.nextStop}</p>

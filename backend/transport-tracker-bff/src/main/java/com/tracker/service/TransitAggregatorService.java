@@ -59,7 +59,7 @@ public class TransitAggregatorService {
                 alerts.addAll(buildAgencyAlerts(city, routeId));
             }
 
-            RoutePlan routePlan = routePlannerService.plan(city, routeId, result.vehicles());
+            RoutePlan routePlan = null; // Route planning via dedicated /planner/plan endpoint
 
             return TransitResponse.builder()
                     .city(city)

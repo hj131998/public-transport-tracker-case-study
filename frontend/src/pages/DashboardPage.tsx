@@ -1,9 +1,8 @@
-import { useState, Suspense, lazy } from 'react';
+import { useState, useEffect, Suspense, lazy } from 'react';
 import RouteSearchPanel from '../components/RouteSearchPanel/RouteSearchPanel';
 import AlertBanner from '../components/AlertBanner/AlertBanner';
 import VehicleList from '../components/VehicleList/VehicleList';
 import OfflineModeToggle from '../components/OfflineModeToggle/OfflineModeToggle';
-import RouteAlternatives from '../components/RouteAlternatives/RouteAlternatives';
 import SubwayRouteView from '../components/SubwayRouteView/SubwayRouteView';
 import { useTransitData } from '../hooks/useTransitData';
 import { useTransitContext } from '../context/TransitContext';
@@ -29,6 +28,18 @@ export default function DashboardPage() {
   const { data, loading, error, refetch } = useTransitData();
   const { state } = useTransitContext();
   const [selectedVehicle, setSelectedVehicle] = useState<VehiclePosition | null>(null);
+
+  // Keep selectedVehicle in sync with latest data after refresh
+  useEffect(() => {
+    if (selectedVehicle && data) {
+      const updated = data.vehicles.find(v => v.vehicleId === selectedVehicle.vehicleId);
+      if (updated && (updated.lat !== selectedVehicle.lat || updated.nextStopLat !== selectedVehicle.nextStopLat)) {
+        setSelectedVehicle(updated);
+      } else if (!updated) {
+        setSelectedVehicle(null); // vehicle no longer in data
+      }
+    }
+  }, [data]);
 
   const isSubwayMode = state.query?.mode === 'SUBWAY';
 
@@ -81,7 +92,7 @@ export default function DashboardPage() {
       ) : data ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-          {/* Left column: vehicle list + routes */}
+          {/* Left column: vehicle list (scrollable) */}
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-gray-100 p-6">
               <div className="flex items-center justify-between mb-4">
@@ -98,23 +109,19 @@ export default function DashboardPage() {
                   ↺ Refresh
                 </button>
               </div>
-              <VehicleList
-                vehicles={data.vehicles}
-                selectedId={selectedVehicle?.vehicleId}
-                onSelect={setSelectedVehicle}
-              />
-            </div>
-
-            {data.routePlan && (
-              <div className="bg-white rounded-2xl border border-gray-100 p-6">
-                <RouteAlternatives routePlan={data.routePlan} />
+              <div className="max-h-[500px] overflow-y-auto">
+                <VehicleList
+                  vehicles={data.vehicles}
+                  selectedId={selectedVehicle?.vehicleId}
+                  onSelect={setSelectedVehicle}
+                  isSubway={isSubwayMode}
+                />
               </div>
-            )}
+            </div>
           </div>
 
-          {/* Right column: map (bus) or map + route diagram (subway) */}
+          {/* Right column: map + subway timeline */}
           <div className="lg:col-span-2 space-y-4">
-            {/* Map — shown for both modes now (subway has stop coordinates) */}
             <Suspense fallback={
               <div className="rounded-2xl bg-gray-100 animate-pulse h-[400px] flex items-center justify-center">
                 <span className="text-gray-400 text-sm">Loading map…</span>
@@ -125,11 +132,11 @@ export default function DashboardPage() {
                   vehicles={data.vehicles}
                   selectedVehicle={selectedVehicle}
                   onVehicleClick={setSelectedVehicle}
+                  isSubway={isSubwayMode}
                 />
               </div>
             </Suspense>
 
-            {/* Timeline panel — only for subway mode (shows delay/ETA details) */}
             {isSubwayMode && (
               <SubwayRouteView
                 vehicles={data.vehicles}

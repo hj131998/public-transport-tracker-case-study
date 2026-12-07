@@ -1,15 +1,18 @@
 package com.tracker.client.proto;
 
-import jakarta.annotation.PostConstruct;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
-
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+
+import org.springframework.stereotype.Component;
+
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Resolves MTA subway stop IDs to human-readable station names.
@@ -92,6 +95,36 @@ public class StopNameResolver {
         return stopNames.size();
     }
 
+    /**
+     * Searches stops by name prefix/contains match.
+     * Returns up to `limit` results sorted by relevance (prefix matches first).
+     */
+    public List<com.tracker.controller.StopSearchController.StopResult> searchStops(String query, int limit) {
+        String q = query.toUpperCase();
+        List<com.tracker.controller.StopSearchController.StopResult> results = new ArrayList<>();
+
+        for (Map.Entry<String, String> entry : stopNames.entrySet()) {
+            String stopId = entry.getKey();
+            String name = entry.getValue();
+            if (name.toUpperCase().contains(q)) {
+                double[] coords = stopCoords.getOrDefault(stopId, new double[]{0, 0});
+                results.add(new com.tracker.controller.StopSearchController.StopResult(
+                        stopId, name, coords[0], coords[1]));
+            }
+            if (results.size() >= limit * 3) break; // collect extra for sorting
+        }
+
+        // Sort: prefix matches first, then by name length (shorter = more relevant)
+        results.sort((a, b) -> {
+            boolean aPref = a.name().toUpperCase().startsWith(q);
+            boolean bPref = b.name().toUpperCase().startsWith(q);
+            if (aPref != bPref) return aPref ? -1 : 1;
+            return Integer.compare(a.name().length(), b.name().length());
+        });
+
+        return results.stream().limit(limit).toList();
+    }
+
     private void loadStops(String resourcePath) {
         try (InputStream is = getClass().getResourceAsStream(resourcePath)) {
             if (is == null) {
@@ -126,7 +159,7 @@ public class StopNameResolver {
                     if (parts.length <= Math.max(idIdx, nameIdx)) continue;
 
                     String stopId = parts[idIdx].trim();
-                    String stopName = parts[nameIdx].trim();
+                    String stopName = parts[nameIdx].trim().replace("\"", "");
 
                     if (!stopId.isEmpty() && !stopName.isEmpty()) {
                         stopNames.put(stopId, stopName);
@@ -144,11 +177,10 @@ public class StopNameResolver {
                 }
             }
 
-            log.info("Loaded stops from {}: {} names, {} coords (total: {})",
+            log.info("Loaded stops from {}: {} total names, {} coords",
                     resourcePath,
-                    stopNames.size() - stopNames.size() + stopNames.size(), // just show total
-                    stopCoords.size(),
-                    stopNames.size());
+                    stopNames.size(),
+                    stopCoords.size());
 
         } catch (Exception e) {
             log.error("Failed to load {}: {}", resourcePath, e.getMessage());

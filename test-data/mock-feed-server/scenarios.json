@@ -1,0 +1,121 @@
+{
+  "_readme": "Edit this file to change what the mock feed server returns. Times are relative to the moment of each request, so the data never goes stale. delaySeconds >= 0 only. See test-data/README.md for the expected UI/API outcome of every route.",
+
+  "transitLand": {
+    "f-mta~nyc~rt~bustime": {
+      "_city": "NYC buses",
+      "routes": {
+        "M15": {
+          "_scenario": "HEALTHY: 4 buses, small delays, no crowding -> 0 alerts. Also contains one GPS-less bus at 0,0 that must be ignored.",
+          "vehicles": [
+            { "id": "M15-001", "tripId": "M15-T1", "lat": 40.7329, "lon": -73.9818, "stopId": "401688", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY",                 "delaySeconds": 0,   "ageSeconds": 10 },
+            { "id": "M15-002", "tripId": "M15-T2", "lat": 40.7321, "lon": -73.9819, "stopId": "401687", "status": "STOPPED_AT",    "occupancy": "FEW_SEATS_AVAILABLE",   "delaySeconds": 120, "ageSeconds": 20 },
+            { "id": "M15-003", "tripId": "M15-T3", "lat": 40.7351, "lon": -73.9798, "stopId": "401689", "status": "INCOMING_AT",   "occupancy": "MANY_SEATS_AVAILABLE",  "delaySeconds": 240, "ageSeconds": 5  },
+            { "id": "M15-004", "tripId": "M15-T4", "lat": 40.7297, "lon": -73.9837, "stopId": "401686", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY",                 "delaySeconds": 0,   "ageSeconds": 150 },
+            { "id": "M15-GHOST", "tripId": "M15-T5", "lat": 0, "lon": 0,            "stopId": "401690", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY",                 "delaySeconds": 0,   "ageSeconds": 10 }
+          ]
+        },
+        "B63": {
+          "_scenario": "PROBLEM ROUTE: one bus 18 min late and stopped (DELAY + DISRUPTION), one full (CROWDING), plus an agency detour alert -> 4 alerts.",
+          "vehicles": [
+            { "id": "B63-001", "tripId": "B63-T1", "lat": 40.6767, "lon": -73.9802, "stopId": "308209", "status": "STOPPED_AT",    "occupancy": "FULL",   "delaySeconds": 1080, "ageSeconds": 15 },
+            { "id": "B63-002", "tripId": "B63-T2", "lat": 40.6762, "lon": -73.9807, "stopId": "308214", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY",  "delaySeconds": 0,    "ageSeconds": 15 }
+          ]
+        },
+        "Q58": {
+          "_scenario": "CROWDED ONLY: standing room only -> exactly 1 CROWDING alert.",
+          "vehicles": [
+            { "id": "Q58-001", "tripId": "Q58-T1", "lat": 40.7127, "lon": -73.7719, "stopId": "500146", "status": "IN_TRANSIT_TO", "occupancy": "STANDING_ROOM_ONLY", "delaySeconds": 0, "ageSeconds": 30 },
+            { "id": "Q58-002", "tripId": "Q58-T2", "lat": 40.6598, "lon": -73.7732, "stopId": "500157", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY",              "delaySeconds": 0, "ageSeconds": 30 }
+          ]
+        },
+        "Bx12": {
+          "_scenario": "DISRUPTED ONLY: stopped and 7 min late (disrupted, but under the 15 min DELAY threshold) + an agency alert -> 2 DISRUPTION alerts.",
+          "vehicles": [
+            { "id": "Bx12-001", "tripId": "Bx12-T1", "lat": 40.8722, "lon": -73.9023, "stopId": "100183", "status": "STOPPED_AT", "occupancy": "FEW_SEATS_AVAILABLE", "delaySeconds": 420, "ageSeconds": 25 }
+          ]
+        },
+        "M14": {
+          "_scenario": "CROSSTOWN ON 14 ST (crosses the L line at 8 Av / 6 Av / Union Sq): one bus 9 min late but NOT disrupted (delay penalty only), others on time. Used by the route-planning bus<->subway cases.",
+          "vehicles": [
+            { "id": "M14-001", "tripId": "M14-T1", "lat": 40.7377, "lon": -73.9974, "stopId": "403895", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY", "delaySeconds": 540, "ageSeconds": 10 },
+            { "id": "M14-002", "tripId": "M14-T2", "lat": 40.7355, "lon": -73.9921, "stopId": "403893", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY", "delaySeconds": 0,   "ageSeconds": 10 },
+            { "id": "M14-003", "tripId": "M14-T3", "lat": 40.7371, "lon": -73.9964, "stopId": "401577", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY", "delaySeconds": 0,   "ageSeconds": 10 },
+            { "id": "M14-004", "tripId": "M14-T4", "lat": 40.7388, "lon": -74.0001, "stopId": "403897", "status": "STOPPED_AT",    "occupancy": "EMPTY", "delaySeconds": 0,   "ageSeconds": 10 }
+          ]
+        },
+        "M1": {
+          "_scenario": "AGENCY ALERT ONLY: healthy bus, agency publishes a stop-relocation notice -> 1 alert.",
+          "vehicles": [
+            { "id": "M1-001", "tripId": "M1-T1", "lat": 40.7371, "lon": -73.9784, "stopId": "401690", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY", "delaySeconds": 0, "ageSeconds": 12 }
+          ]
+        }
+      }
+    },
+
+    "f-mta~nyc~rt~alerts": {
+      "_city": "NYC agency service alerts (bus + subway)",
+      "alerts": [
+        { "header": "B63 detour",            "description": "B63 buses are detoured via 4 Av due to a street fair.",                    "routes": ["B63"] },
+        { "header": "Bx12 SBS delays",       "description": "Bx12 Select Bus Service is running with delays due to signal problems.",   "routes": ["Bx12"] },
+        { "header": "M1 stop change",        "description": "M1 northbound stop at E 23 St is temporarily relocated.",                  "routes": ["M1"] },
+        { "header": "L service change",      "description": "L trains are running every 10 minutes due to track maintenance.",          "routes": ["L"] },
+        { "header": "System notice",         "description": "System-wide notice with no specific route (must NOT appear on any route).", "routes": [] }
+      ]
+    },
+
+    "f-dp3-cta~rt": {
+      "_city": "Chicago buses (also serves as the alert feed for Chicago)",
+      "routes": {
+        "22": {
+          "_scenario": "HEALTHY: 2 buses.",
+          "vehicles": [
+            { "id": "CTA-22-1", "tripId": "CTA-22-T1", "lat": 41.9000, "lon": -87.6300, "stopId": "CTA1001", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY", "delaySeconds": 0,  "ageSeconds": 10 },
+            { "id": "CTA-22-2", "tripId": "CTA-22-T2", "lat": 41.9200, "lon": -87.6400, "stopId": "CTA1002", "status": "IN_TRANSIT_TO", "occupancy": "EMPTY", "delaySeconds": 60, "ageSeconds": 10 }
+          ]
+        },
+        "36": {
+          "_scenario": "DELAYED: 20 min late -> DELAY (+DISRUPTION because it is stopped).",
+          "vehicles": [
+            { "id": "CTA-36-1", "tripId": "CTA-36-T1", "lat": 41.8800, "lon": -87.6500, "stopId": "CTA2001", "status": "STOPPED_AT", "occupancy": "EMPTY", "delaySeconds": 1200, "ageSeconds": 10 }
+          ]
+        }
+      },
+      "alerts": []
+    }
+  },
+
+  "mta": {
+    "_readme": "Served as protobuf at /Dataservice/mtagtfsfeeds/nyct%2F<feed>. offsetSeconds is relative to request time: negative = already passed, positive = upcoming.",
+    "feeds": {
+      "gtfs":       ["1", "7"],
+      "gtfs-l":     ["L"],
+      "gtfs-ace":   ["A", "C"],
+      "gtfs-nqrw":  ["N"]
+    },
+    "trips": [
+      { "routeId": "1", "tripId": "100000_1..N", "_scenario": "ON TIME northbound", "stops": [
+        { "stopId": "128N", "offsetSeconds": -60 }, { "stopId": "127N", "offsetSeconds": 120 }, { "stopId": "126N", "offsetSeconds": 240 }, { "stopId": "125N", "offsetSeconds": 360 } ] },
+      { "routeId": "1", "tripId": "100100_1..S", "_scenario": "ON TIME southbound", "stops": [
+        { "stopId": "125S", "offsetSeconds": -60 }, { "stopId": "126S", "offsetSeconds": 90 }, { "stopId": "127S", "offsetSeconds": 210 }, { "stopId": "128S", "offsetSeconds": 330 } ] },
+      { "routeId": "1", "tripId": "100200_1..N", "_scenario": "12 MIN LATE northbound -> disrupted", "stops": [
+        { "stopId": "127N", "offsetSeconds": -30 }, { "stopId": "126N", "offsetSeconds": 150, "delaySeconds": 720 }, { "stopId": "125N", "offsetSeconds": 300, "delaySeconds": 720 } ] },
+
+      { "routeId": "7", "tripId": "700000_7..N", "_scenario": "20 MIN LATE -> DELAY + DISRUPTION", "stops": [
+        { "stopId": "712N", "offsetSeconds": -40 }, { "stopId": "711N", "offsetSeconds": 80, "delaySeconds": 1200 }, { "stopId": "710N", "offsetSeconds": 200, "delaySeconds": 1200 }, { "stopId": "708N", "offsetSeconds": 320, "delaySeconds": 1200 } ] },
+      { "routeId": "7", "tripId": "700100_7..S", "_scenario": "ON TIME southbound", "stops": [
+        { "stopId": "708S", "offsetSeconds": -30 }, { "stopId": "710S", "offsetSeconds": 90 }, { "stopId": "711S", "offsetSeconds": 200 }, { "stopId": "712S", "offsetSeconds": 320 } ] },
+
+      { "routeId": "L", "tripId": "800000_L..N", "_scenario": "ON TIME toward Manhattan", "stops": [
+        { "stopId": "L08N", "offsetSeconds": -40 }, { "stopId": "L06N", "offsetSeconds": 80 }, { "stopId": "L05N", "offsetSeconds": 200 }, { "stopId": "L03N", "offsetSeconds": 320 } ] },
+      { "routeId": "L", "tripId": "800100_L..S", "_scenario": "ON TIME toward Canarsie", "stops": [
+        { "stopId": "L03S", "offsetSeconds": -20 }, { "stopId": "L05S", "offsetSeconds": 100 }, { "stopId": "L06S", "offsetSeconds": 220 }, { "stopId": "L08S", "offsetSeconds": 400 } ] },
+
+      { "routeId": "A", "tripId": "900000_A..N", "_scenario": "6 MIN LATE -> disrupted, below the 15 min DELAY threshold", "stops": [
+        { "stopId": "A28N", "offsetSeconds": -30 }, { "stopId": "A27N", "offsetSeconds": 90, "delaySeconds": 360 }, { "stopId": "A25N", "offsetSeconds": 210, "delaySeconds": 360 }, { "stopId": "A24N", "offsetSeconds": 330, "delaySeconds": 360 } ] },
+
+      { "routeId": "N", "tripId": "A00000_N..N", "_scenario": "ON TIME", "stops": [
+        { "stopId": "R20N", "offsetSeconds": -20 }, { "stopId": "R17N", "offsetSeconds": 100 }, { "stopId": "R16N", "offsetSeconds": 220 }, { "stopId": "R15N", "offsetSeconds": 340 } ] }
+    ]
+  }
+}

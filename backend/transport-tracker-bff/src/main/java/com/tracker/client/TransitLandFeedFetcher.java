@@ -1,19 +1,28 @@
 package com.tracker.client;
 
-import com.tracker.model.VehiclePosition;
-import com.tracker.model.enums.CrowdingLevel;
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import lombok.extern.slf4j.Slf4j;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
-import java.time.Duration;
-import java.time.Instant;
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import com.tracker.model.VehiclePosition;
+import com.tracker.model.enums.CrowdingLevel;
+
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Background feed fetcher for Transit.land GTFS-RT data.
@@ -36,6 +45,7 @@ public class TransitLandFeedFetcher {
     private final WebClient webClient;
     private final int timeoutSeconds;
     private final com.tracker.client.proto.StopNameResolver stopNameResolver;
+    private final com.tracker.planner.RouteStopIndex routeStopIndex;
 
     /** Route-indexed vehicle positions: city → (routeId → vehicles) */
     private final ConcurrentHashMap<String, Map<String, List<VehiclePosition>>> cityVehicleIndex =
@@ -45,8 +55,22 @@ public class TransitLandFeedFetcher {
     private final ConcurrentHashMap<String, Map<String, List<AgencyAlert>>> cityAlertIndex =
             new ConcurrentHashMap<>();
 
-    /** Last fetch timestamps per city */
-    private final ConcurrentHashMap<String, Instant> lastFetchTime = new ConcurrentHashMap<>();
+    /**
+     * Time of the last SUCCESSFUL vehicle_positions fetch per city. Only a success moves it:
+     * if a failed fetch also moved it, an old snapshot would keep looking fresh and be served
+     * as LIVE for as long as the upstream stays down.
+     */
+    private final ConcurrentHashMap<String, Instant> lastSuccessfulFetch = new ConcurrentHashMap<>();
+
+    /**
+     * Guards every Transit.land HTTP call. Used programmatically rather than via @CircuitBreaker:
+     * the annotation works through a Spring proxy, which cannot intercept private methods or calls
+     * made from inside this class, so on fetchAllFeeds() it never ran.
+     */
+    private final CircuitBreaker circuitBreaker;
+
+    /** Separate breaker instance from MTA's "transitApi", so one provider's outage does not block the other */
+    static final String CIRCUIT_BREAKER_NAME = "transitLand";
 
     /** Maps city codes to Transit.land feed Onestop IDs */
     private static final Map<String, String> CITY_FEED_KEYS = Map.ofEntries(
@@ -65,20 +89,29 @@ public class TransitLandFeedFetcher {
             Map.entry("NYC", "f-mta~nyc~rt~alerts")
     );
 
-    private static final long FEED_MAX_AGE_SECONDS = 90;
+    /** A city's data counts as fresh for this long after the last successful fetch (fetch runs every 60 s) */
+    private final int maxAgeSeconds;
 
     public TransitLandFeedFetcher(
             ReactorClientHttpConnector connector,
             @Value("${app.transit-api.transit-land.base-url}") String baseUrl,
             @Value("${app.transit-api.transit-land.api-key}") String apiKey,
-            @Value("${app.transit-api.transit-land.timeout-seconds:10}") int timeoutSeconds,
-            com.tracker.client.proto.StopNameResolver stopNameResolver) {
+            @Value("${app.transit-api.transit-land.timeout-seconds:60}") int timeoutSeconds,
+            @Value("${app.transit-api.transit-land.max-age-seconds:90}") int maxAgeSeconds,
+            com.tracker.client.proto.StopNameResolver stopNameResolver,
+            com.tracker.planner.RouteStopIndex routeStopIndex,
+            CircuitBreakerRegistry circuitBreakerRegistry) {
         this.timeoutSeconds = timeoutSeconds;
+        this.maxAgeSeconds = maxAgeSeconds;
         this.stopNameResolver = stopNameResolver;
+        this.routeStopIndex = routeStopIndex;
+        // Picks up resilience4j.circuitbreaker.instances.transitLand from application.yml
+        this.circuitBreaker = circuitBreakerRegistry.circuitBreaker(CIRCUIT_BREAKER_NAME);
         this.webClient = WebClient.builder()
                 .clientConnector(connector)
                 .baseUrl(baseUrl)
                 .defaultHeader("apikey", apiKey)
+                .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(16 * 1024 * 1024))
                 .build();
     }
 
@@ -108,6 +141,27 @@ public class TransitLandFeedFetcher {
         return List.of();
     }
 
+    /**
+     * Exact route lookup (case-insensitive, NO prefix matching).
+     *
+     * {@link #getVehiclesForRoute} deliberately prefix-matches so that a search for "M15"
+     * also finds "M15-SBS". That is wrong for callers that need the vehicles of one specific
+     * route, e.g. the route planner: subway route "B" must never pick up bus "B63".
+     */
+    public List<VehiclePosition> getVehiclesForRouteExact(String city, String routeId) {
+        if (city == null || routeId == null) return List.of();
+        Map<String, List<VehiclePosition>> index = cityVehicleIndex.get(city.toUpperCase());
+        if (index == null) return List.of();
+
+        List<VehiclePosition> vehicles = index.get(routeId);
+        if (vehicles != null) return vehicles;
+
+        for (Map.Entry<String, List<VehiclePosition>> entry : index.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(routeId)) return entry.getValue();
+        }
+        return List.of();
+    }
+
     /** Get agency-published alerts for a route */
     public List<AgencyAlert> getAlertsForRoute(String city, String routeId) {
         Map<String, List<AgencyAlert>> index = cityAlertIndex.get(city.toUpperCase());
@@ -129,9 +183,10 @@ public class TransitLandFeedFetcher {
         return index != null ? new ArrayList<>(index.keySet()) : List.of();
     }
 
+    /** True if vehicle data for the city was fetched successfully within the last maxAgeSeconds. */
     public boolean hasFreshData(String city) {
-        Instant fetched = lastFetchTime.get(city.toUpperCase());
-        return fetched != null && Duration.between(fetched, Instant.now()).getSeconds() < FEED_MAX_AGE_SECONDS;
+        Instant fetched = lastSuccessfulFetch.get(city.toUpperCase());
+        return fetched != null && Duration.between(fetched, Instant.now()).getSeconds() < maxAgeSeconds;
     }
 
     public boolean supportsCity(String city) {
@@ -157,9 +212,13 @@ public class TransitLandFeedFetcher {
     /**
      * Fetches all three feeds for a city, joins the data, and indexes it.
      * Order: trip_updates first (for delay data), then vehicle_positions (enriched), then alerts.
+     *
+     * Each index is replaced only when ITS fetch succeeded (a failure returns null):
+     *   - vehicles: on success the snapshot is replaced, even with an empty one (the upstream
+     *     really has no vehicles), and the city becomes fresh; on failure the last good snapshot
+     *     is kept but NOT marked fresh, so TransitDataService treats it as unavailable
+     *   - alerts: on failure the previous alerts are kept instead of being wiped
      */
-    @CircuitBreaker(name = "transitApi")
-    @SuppressWarnings("unchecked")
     private void fetchAllFeeds(String city) {
         String feedKey = CITY_FEED_KEYS.get(city.toUpperCase());
         if (feedKey == null) return;
@@ -177,25 +236,45 @@ public class TransitLandFeedFetcher {
         String alertFeedKey = CITY_ALERT_FEED_KEYS.getOrDefault(city.toUpperCase(), feedKey);
         Map<String, List<AgencyAlert>> alertIndex = fetchAndIndexAlerts(alertFeedKey, city);
 
-        // Store indexes
-        if (vehicleIndex != null && !vehicleIndex.isEmpty()) {
+        // Store indexes (null = that fetch failed, keep what we had)
+        if (vehicleIndex != null) {
             cityVehicleIndex.put(city.toUpperCase(), vehicleIndex);
+            lastSuccessfulFetch.put(city.toUpperCase(), Instant.now());
         }
         if (alertIndex != null) {
             cityAlertIndex.put(city.toUpperCase(), alertIndex);
         }
-        lastFetchTime.put(city.toUpperCase(), Instant.now());
 
         long elapsed = System.currentTimeMillis() - start;
-        int totalVehicles = vehicleIndex != null ? vehicleIndex.values().stream().mapToInt(List::size).sum() : 0;
+        if (vehicleIndex == null) {
+            log.warn("Background fetch FAILED for vehicles: city={} breaker={} elapsed={}ms (keeping last snapshot, not fresh)",
+                    city, circuitBreaker.getState(), elapsed);
+            return;
+        }
+        int totalVehicles = vehicleIndex.values().stream().mapToInt(List::size).sum();
         int totalAlerts = alertIndex != null ? alertIndex.values().stream().mapToInt(List::size).sum() : 0;
         log.info("Background fetch complete: city={} routes={} vehicles={} delays={} alerts={} elapsed={}ms",
                 city,
-                vehicleIndex != null ? vehicleIndex.size() : 0,
+                vehicleIndex.size(),
                 totalVehicles,
                 delayByTripId.size(),
                 totalAlerts,
                 elapsed);
+    }
+
+    /**
+     * Downloads one GTFS-RT JSON feed through the circuit breaker. Any failure (HTTP error,
+     * timeout, connection refused) is recorded by the breaker and rethrown; while the breaker
+     * is OPEN this throws CallNotPermittedException without touching the network.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> downloadFeed(String feedKey, String feedType) {
+        return circuitBreaker.executeSupplier(() -> (Map<String, Object>) webClient.get()
+                .uri("/feeds/{feedKey}/download_latest_rt/{feedType}.json", feedKey, feedType)
+                .retrieve()
+                .bodyToMono(Map.class)
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                .block());
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -206,14 +285,16 @@ public class TransitLandFeedFetcher {
     private Map<String, Integer> fetchTripUpdates(String feedKey, String city) {
         Map<String, Integer> delayByTripId = new HashMap<>();
         try {
-            Map<String, Object> response = webClient.get()
-                    .uri("/feeds/{feedKey}/download_latest_rt/trip_updates.json", feedKey)
-                    .retrieve()
-                    .bodyToMono(Map.class)
-                    .timeout(Duration.ofSeconds(timeoutSeconds))
-                    .block();
+            Map<String, Object> response = downloadFeed(feedKey, "trip_updates");
 
-            if (response == null) return delayByTripId;
+            if (response == null) {
+                log.warn("trip_updates response is NULL for city={}", city);
+                return delayByTripId;
+            }
+
+            log.info("trip_updates response received for city={}: keys={}, entity_count={}",
+                    city, response.keySet(),
+                    response.containsKey("entity") ? ((List<?>) response.get("entity")).size() : "NO_ENTITY_KEY");
 
             List<Map<String, Object>> entities =
                     (List<Map<String, Object>>) response.getOrDefault("entity", List.of());
@@ -271,14 +352,16 @@ public class TransitLandFeedFetcher {
 
         Map<String, List<VehiclePosition>> index = new ConcurrentHashMap<>();
         try {
-            Map<String, Object> response = webClient.get()
-                    .uri("/feeds/{feedKey}/download_latest_rt/vehicle_positions.json", feedKey)
-                    .retrieve()
-                    .bodyToMono(Map.class)
-                    .timeout(Duration.ofSeconds(timeoutSeconds))
-                    .block();
+            Map<String, Object> response = downloadFeed(feedKey, "vehicle_positions");
 
-            if (response == null) return index;
+            if (response == null) {
+                log.warn("vehicle_positions response is NULL for city={}", city);
+                return null;   // no body = failure, not "zero vehicles"
+            }
+
+            log.info("vehicle_positions response received for city={}: keys={}, entity_count={}",
+                    city, response.keySet(),
+                    response.containsKey("entity") ? ((List<?>) response.get("entity")).size() : "NO_ENTITY_KEY");
 
             List<Map<String, Object>> entities =
                     (List<Map<String, Object>>) response.getOrDefault("entity", List.of());
@@ -346,10 +429,16 @@ public class TransitLandFeedFetcher {
 
                 index.computeIfAbsent(routeId, k -> Collections.synchronizedList(new ArrayList<>()))
                         .add(vp);
+
+                // Register this stop with the route planner index for bus route planning
+                if (!stopId.isEmpty()) {
+                    routeStopIndex.addRoute(routeId, List.of(stopId));
+                }
             }
 
         } catch (Exception e) {
             log.warn("Failed to fetch vehicle_positions for city={}: {}", city, e.getMessage());
+            return null;   // failure: caller keeps the previous snapshot and does not mark it fresh
         }
         return index;
     }
@@ -362,14 +451,16 @@ public class TransitLandFeedFetcher {
     private Map<String, List<AgencyAlert>> fetchAndIndexAlerts(String feedKey, String city) {
         Map<String, List<AgencyAlert>> index = new ConcurrentHashMap<>();
         try {
-            Map<String, Object> response = webClient.get()
-                    .uri("/feeds/{feedKey}/download_latest_rt/alerts.json", feedKey)
-                    .retrieve()
-                    .bodyToMono(Map.class)
-                    .timeout(Duration.ofSeconds(timeoutSeconds))
-                    .block();
+            Map<String, Object> response = downloadFeed(feedKey, "alerts");
 
-            if (response == null) return index;
+            if (response == null) {
+                log.warn("alerts response is NULL for city={}", city);
+                return null;   // failure: keep the previous alerts
+            }
+
+            log.info("alerts response received for city={}: keys={}, entity_count={}",
+                    city, response.keySet(),
+                    response.containsKey("entity") ? ((List<?>) response.get("entity")).size() : "NO_ENTITY_KEY");
 
             List<Map<String, Object>> entities =
                     (List<Map<String, Object>>) response.getOrDefault("entity", List.of());
@@ -419,6 +510,7 @@ public class TransitLandFeedFetcher {
 
         } catch (Exception e) {
             log.warn("Failed to fetch alerts for city={}: {}", city, e.getMessage());
+            return null;   // failure: keep the previous alerts instead of wiping them
         }
         return index;
     }
@@ -444,18 +536,25 @@ public class TransitLandFeedFetcher {
     // ═══════════════════════════════════════════════════════════════════════
 
     private String buildEtaFromTimestamp(Map<String, Object> vehicle) {
+        String status = String.valueOf(vehicle.getOrDefault("currentStatus",
+                vehicle.getOrDefault("current_status", "IN_TRANSIT_TO")));
+        String friendlyStatus = switch (status.toUpperCase()) {
+            case "IN_TRANSIT_TO" -> "En route to next stop";
+            case "STOPPED_AT" -> "At stop";
+            case "INCOMING_AT" -> "Approaching stop";
+            default -> "In service";
+        };
+
         Object tsObj = vehicle.getOrDefault("timestamp", null);
         if (tsObj != null) {
             try {
                 long epoch = Long.parseLong(String.valueOf(tsObj));
                 long age = Instant.now().getEpochSecond() - epoch;
-                String status = String.valueOf(vehicle.getOrDefault("currentStatus",
-                        vehicle.getOrDefault("current_status", "IN_TRANSIT_TO")));
-                if (age < 120) return "Live (" + status.replace("_", " ").toLowerCase() + ")";
-                return "~" + (age / 60) + " min ago";
+                if (age < 120) return friendlyStatus + " (live)";
+                return friendlyStatus + " (~" + (age / 60) + " min ago)";
             } catch (NumberFormatException ignored) {}
         }
-        return "On schedule";
+        return friendlyStatus;
     }
 
     private CrowdingLevel mapOccupancy(Map<String, Object> vehicle) {

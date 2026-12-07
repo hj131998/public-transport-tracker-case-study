@@ -12,12 +12,12 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
 });
 
-const busIcon = (disrupted: boolean, selected: boolean) =>
+const vehicleIcon = (disrupted: boolean, selected: boolean, isSubway: boolean) =>
   L.divIcon({
     className: '',
     html: `<div class="flex items-center justify-center w-8 h-8 rounded-full shadow-lg border-2 text-base
       ${selected ? 'border-blue-600 bg-blue-100 scale-125' : disrupted ? 'border-red-500 bg-red-100' : 'border-green-500 bg-white'}
-      transition-transform">🚌</div>`,
+      transition-transform">${isSubway ? '🚇' : '🚌'}</div>`,
     iconSize: [32, 32],
     iconAnchor: [16, 16],
   });
@@ -38,9 +38,10 @@ interface Props {
   vehicles: VehiclePosition[];
   selectedVehicle?: VehiclePosition | null;
   onVehicleClick?: (v: VehiclePosition) => void;
+  isSubway?: boolean;
 }
 
-export default function MapView({ vehicles, selectedVehicle, onVehicleClick }: Props) {
+export default function MapView({ vehicles, selectedVehicle, onVehicleClick, isSubway = false }: Props) {
   const center: [number, number] =
     vehicles.length > 0
       ? [vehicles[0].lat, vehicles[0].lon]
@@ -86,7 +87,7 @@ export default function MapView({ vehicles, selectedVehicle, onVehicleClick }: P
           <Marker
             key={v.vehicleId}
             position={[v.lat, v.lon]}
-            icon={busIcon(v.disrupted, selectedVehicle?.vehicleId === v.vehicleId)}
+            icon={vehicleIcon(v.disrupted, selectedVehicle?.vehicleId === v.vehicleId, isSubway)}
             eventHandlers={{ click: () => onVehicleClick?.(v) }}
           >
             <Popup>

@@ -1,18 +1,21 @@
 package com.tracker.service;
 
+import java.util.List;
+
+import org.springframework.stereotype.Service;
+
 import com.tracker.cache.CacheService;
 import com.tracker.client.MockDataProvider;
 import com.tracker.client.MtaApiClient;
 import com.tracker.client.TransitLandFeedFetcher;
 import com.tracker.config.AppConfig;
+import com.tracker.exception.TransitApiException;
 import com.tracker.model.VehiclePosition;
 import com.tracker.model.enums.DataSource;
 import com.tracker.model.enums.TransitMode;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-
-import java.util.List;
 
 @Slf4j
 @Service
@@ -31,7 +34,6 @@ public class TransitDataService {
      * Fetches vehicles using direct dispatch based on transit mode.
      * No provider chain or ordering — mode explicitly selects the data source.
      */
-    @SuppressWarnings("unchecked")
     public FetchResult fetchVehicles(String city, String routeId, TransitMode mode) {
         String modeStr = appConfig.getDataSourceMode().toUpperCase();
         String cacheKey = CACHE_KEY_PREFIX + city + ":" + routeId + ":" + mode;
@@ -101,9 +103,20 @@ public class TransitDataService {
         return serveMock(city, routeId);
     }
 
+    /**
+     * Bus vehicles from the pre-built Transit.land index.
+     *
+     * If the index is still not fresh after an on-demand fetch, the upstream is failing (or the
+     * circuit breaker is open). The index may still hold an old snapshot, but serving it here would
+     * label it LIVE and cache it as fresh, so it is treated as a failed fetch instead: the caller
+     * then falls back to stale cache (with a warning) and finally to mock data.
+     */
     private List<VehiclePosition> fetchFromTransitLand(String city, String routeId) {
         if (!feedFetcher.hasFreshData(city)) {
             feedFetcher.fetchOnDemand(city);
+        }
+        if (!feedFetcher.hasFreshData(city)) {
+            throw new TransitApiException("Transit.land data for " + city + " is unavailable or out of date");
         }
         return feedFetcher.getVehiclesForRoute(city, routeId);
     }

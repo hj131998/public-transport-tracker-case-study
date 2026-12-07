@@ -67,3 +67,6 @@ docx_extracted/
 *.zip
 Case\ Study.zip
 Public_Transport_Tracker_Updated_Case_Study.zip
+
+# E2E test kit runtime state
+test-data/.e2e-pids

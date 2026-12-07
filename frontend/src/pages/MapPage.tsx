@@ -4,14 +4,19 @@ import AlertBanner from '../components/AlertBanner/AlertBanner';
 import OfflineModeToggle from '../components/OfflineModeToggle/OfflineModeToggle';
 import RouteSearchPanel from '../components/RouteSearchPanel/RouteSearchPanel';
 import { useTransitData } from '../hooks/useTransitData';
+import { useTransitContext } from '../context/TransitContext';
 import { VehiclePosition } from '../types/transit.types';
 
 const MapView = lazy(() => import('../components/MapView/MapView'));
 
 export default function MapPage() {
   const { data, loading, refetch } = useTransitData();
+  const { state } = useTransitContext();
   const [selectedVehicle, setSelectedVehicle] = useState<VehiclePosition | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // Same flag the Dashboard uses: decides subway vs bus icons on the map and in the list
+  const isSubwayMode = state.query?.mode === 'SUBWAY';
 
   return (
     <div className="flex h-[calc(100vh-64px)] overflow-hidden">
@@ -49,6 +54,7 @@ export default function MapPage() {
                 vehicles={data.vehicles}
                 selectedId={selectedVehicle?.vehicleId}
                 onSelect={setSelectedVehicle}
+                isSubway={isSubwayMode}
               />
             </div>
           )}
@@ -86,6 +92,7 @@ export default function MapPage() {
             vehicles={data?.vehicles ?? []}
             selectedVehicle={selectedVehicle}
             onVehicleClick={setSelectedVehicle}
+            isSubway={isSubwayMode}
           />
         </Suspense>
       </div>

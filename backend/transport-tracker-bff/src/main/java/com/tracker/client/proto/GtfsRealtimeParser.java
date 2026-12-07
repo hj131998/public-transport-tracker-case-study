@@ -528,7 +528,9 @@ public class GtfsRealtimeParser {
         String vehicleLabel = buildTrainLabel(tu.getTrip().getRouteId(), dirSuffix, tripId);
 
         // Resolve next stop coordinates for map highlight
-        double[] nextCoords = stopNameResolver.getCoordinates(nextStopId);
+        // Use the ETA stop (which accounts for same-station fallback)
+        String coordsStopId = (currentStopName.equals(nextStopName) && secondStopId != null) ? secondStopId : nextStopId;
+        double[] nextCoords = stopNameResolver.getCoordinates(coordsStopId);
         double nextStopLat = nextCoords != null ? nextCoords[0] : 0.0;
         double nextStopLon = nextCoords != null ? nextCoords[1] : 0.0;
 
