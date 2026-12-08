@@ -1,70 +1,52 @@
-# Public Transport Tracker — Backend
+# Public Transport Tracker: Backend (BFF)
 
-Spring Boot 3 BFF Gateway service. Aggregates real-time transit data from MTA and Transit.land APIs with full offline resilience.
+Spring Boot 3.2 service (Java 17) on port 8080. Aggregates MTA GTFS-Realtime (subway) and Transit.land (bus) data, generates alerts, plans routes on static GTFS, and degrades gracefully when upstream APIs fail.
 
-## Quick Start
+See the [root README](../README.md) for architecture, design decisions, the full API and configuration.
 
-### Prerequisites
-- Java 17
-- Maven 3.9+
-- Docker + Docker Compose
-
-### Run locally (without Docker)
+## Run
 
 ```bash
 cd backend/transport-tracker-bff
-cp ../.env.template ../.env   # fill in your API keys
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
+mvn spring-boot:run                          # LIVE mode, real feeds (needs internet)
+DATA_SOURCE_MODE=MOCK mvn spring-boot:run    # built-in sample data, no network needed
 ```
 
-Service starts on http://localhost:8080
-Swagger UI: http://localhost:8080/swagger-ui.html
+PowerShell: `$env:DATA_SOURCE_MODE='MOCK'; mvn spring-boot:run`
 
-### Run with Docker Compose (recommended)
+* API: http://localhost:8080/api/v1
+* Swagger UI: http://localhost:8080/swagger-ui.html
+* Health: http://localhost:8080/api/v1/health
+
+## Test
+
+```bash
+mvn test        # JUnit 5 + Mockito + MockMvc + WireMock; JaCoCo report in target/site/jacoco/index.html
+mvn package     # tests + runnable jar in target/
+```
+
+## Docker
 
 ```bash
 cd backend
-cp .env.template .env         # fill in your API keys
-docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+docker compose up --build        # backend :8080, frontend :3000, reverse proxy :80
 ```
 
-This starts:
-| Container | Port | Description |
-|---|---|---|
-| transport-tracker-bff | 8080 | Spring Boot BFF |
-| transport-tracker-wiremock | 8089 | Simulated transit APIs |
-| transport-tracker-nginx | 80 | Reverse proxy |
+| File | Purpose |
+|------|---------|
+| `docker-compose.yml` | Base stack: `bff`, `frontend`, `nginx` reverse proxy |
+| `docker-compose.dev.yml` | Adds a WireMock container (`wiremock/`) |
+| `docker-compose.staging.yml` | Adds Prometheus (`monitoring/prometheus.yml`) and Grafana |
+| `docker-compose.prod.yml` | Resource limits, TLS proxy; expects `nginx/nginx.prod.conf` and `nginx/certs/` to be supplied per environment |
+| `.env.template` | Environment variables for compose (copy to `.env`) |
+| `postman/` | Postman collections for the BFF and the upstream APIs |
 
-### Run tests
-
-```bash
-cd backend/transport-tracker-bff
-mvn test                      # unit + BDD tests
-```
-
-## Key Endpoints
-
-| Method | URL | Description |
-|---|---|---|
-| GET | /api/v1/transit?city=NYC&route=M15 | Aggregated transit data |
-| GET | /api/v1/transit/{routeId}/vehicles?city=NYC | Vehicle positions |
-| GET | /api/v1/transit/{routeId}/alerts?city=NYC | Active alerts |
-| GET | /api/v1/routes/plan?city=NYC&from=A&to=B | Route planning |
-| GET | /api/v1/health | Liveness check |
-| GET | /api/v1/health/ready | Readiness check |
-| GET | /actuator/metrics | Micrometer metrics |
-| GET | /actuator/prometheus | Prometheus scrape endpoint |
-
-## Resilience Behaviour
+## Resilience
 
 | Condition | Response |
-|---|---|
-| API healthy | LIVE data, cached for 30s |
-| API down, cache < 5min old | STALE data + warning header |
-| API down, no cache | MOCK data + offline=true |
-| Circuit OPEN | Skips API call, goes straight to cache/mock |
-
-## Environment Variables
-
-See `.env.template` for all configurable values.
-API keys are never hardcoded — always injected via environment.
+|-----------|----------|
+| Fresh cache (< 30 s) | `dataSource: CACHED` |
+| Upstream healthy | `dataSource: LIVE`, cached for 30 s |
+| Upstream failing, cache younger than 5 min | `dataSource: STALE` + `warning` field |
+| Upstream failing, nothing cached | `dataSource: MOCK`, `offline: true` |
+| Circuit breaker open | Upstream not called; falls straight to stale cache / mock |

@@ -1,64 +1,49 @@
-# Public Transport Tracker — Frontend
+# Public Transport Tracker: Frontend
 
-React 18 + TypeScript + Tailwind CSS SPA. Real-time transit tracking with live map, vehicle list, alerts, and route planning.
+React 18 + TypeScript (strict) + Vite + Tailwind CSS single-page app.
 
-## Quick Start
+See the [root README](../README.md) for architecture and the API.
 
-### Prerequisites
-- Node.js 20+
-- npm 10+
-- Backend running on http://localhost:8080
-
-### Install and run
+## Run
 
 ```bash
 cd frontend
-cp .env.template .env.local
-npm install
-npm run dev
+npm ci
+npm run dev        # http://localhost:3000, proxies /api to http://localhost:8080
 ```
 
-App starts on http://localhost:3000
+The backend must be running on port 8080 (see `../backend/README.md`).
 
-### Run tests
-
-```bash
-npm test
-```
-
-### Build for production
+## Test and build
 
 ```bash
-npm run build
-npm run preview   # preview the production build locally
+npm test           # Vitest + Testing Library
+npm run build      # type-check (tsc) + production build into dist/
+npm run preview    # serve the production build locally
 ```
 
 ## Pages
 
 | Route | Description |
-|---|---|
-| `/` | Dashboard — search, alerts, vehicle list, map |
-| `/map` | Full-screen live map with sidebar |
-| `/routes` | Route planner — origin to destination |
-| `/notifications` | All service alerts and notifications |
+|-------|-------------|
+| `/` | Dashboard: route search (bus or subway), status badge, alerts, vehicle list, map, subway timeline |
+| `/map` | Full-screen live map with a collapsible sidebar |
+| `/routes` | Route planner: stop autocomplete, ranked route options, route map |
+| `/notifications` | Notifications created from alerts (latest 20), mark read / clear |
 
-## Architecture
+## Structure
 
-- State: React Context + useReducer (no Redux)
-- Data fetching: Custom hooks (`useTransitData`) with 30s auto-refresh
-- Map: Leaflet + react-leaflet
-- Styling: Tailwind CSS utility classes
-- Routing: React Router v6
-- HTTP: Axios with request interceptors (trace ID injection)
-- Code splitting: React.lazy + Suspense on all pages and MapView
-- Error handling: ErrorBoundary component wraps all routes
+| Folder | Contents |
+|--------|----------|
+| `src/context` | `TransitContext`: global state with React Context + `useReducer` |
+| `src/hooks` | `useTransitData` (fetch + 30 s auto-refresh), `useNotifications`, `useOfflineMode` |
+| `src/services` | `apiService`: Axios instance, base URL `/api/v1`, 10 s timeout, `X-Trace-Id` header, error normalisation |
+| `src/components` | Map (Leaflet), vehicle list, alert banner, subway timeline, search panel, offline toggle, notifications |
+| `src/pages` | Lazy-loaded pages, wrapped in an `ErrorBoundary` in `App.tsx` |
+| `src/types` | TypeScript types matching the backend JSON |
+| `src/test` | Unit tests |
 
-## Key Features
+## Notes
 
-- Live vehicle positions on interactive map
-- Auto-refresh every 30 seconds
-- Offline mode toggle — switches to mock/cached data
-- Conditional alert banners (delay, disruption, crowding, weather)
-- Route planning with primary + alternative routes
-- In-app notification panel with unread count
-- Data source badge (LIVE / CACHED / STALE / OFFLINE)
+* **Offline toggle** pauses the 30 s auto-refresh. Which data source the server uses (LIVE / CACHED / STALE / MOCK) is set on the backend with `DATA_SOURCE_MODE`; the UI shows it as a badge.
+* **Docker:** `Dockerfile` builds the app and serves it with nginx. `nginx.conf.template` proxies `/api/` to `BACKEND_URL` (default `http://bff:8080`).
