@@ -1,0 +1,9 @@
+# Only pom.xml and src/ are needed; everything else just slows the upload
+target
+com
+.mvn
+.idea
+.vscode
+*.iml
+*.log
+.git

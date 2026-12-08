@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Debug Backend (Spring Boot)",
+      "request": "launch",
+      "mainClass": "com.tracker.TransportTrackerApplication",
+      "projectName": "transport-tracker-bff",
+      "cwd": "${workspaceFolder}/backend/transport-tracker-bff",
+      "env": {
+        "DATA_SOURCE_MODE": "LIVE",
+        "TRANSIT_LAND_API_KEY": "BHJjJDbxPohf0MzTGO2iIyWIoWtSGzOn",
+        "APP_ENV": "dev"
+      },
+      "vmArgs": "-Dspring.profiles.active=dev"
+    },
+    {
+      "type": "java",
+      "name": "Debug Backend (MOCK mode)",
+      "request": "launch",
+      "mainClass": "com.tracker.TransportTrackerApplication",
+      "projectName": "transport-tracker-bff",
+      "cwd": "${workspaceFolder}/backend/transport-tracker-bff",
+      "env": {
+        "DATA_SOURCE_MODE": "MOCK",
+        "APP_ENV": "dev"
+      },
+      "vmArgs": "-Dspring.profiles.active=dev"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+# Rendered at container start by the official nginx image: ${BACKEND_URL} and ${BACKEND_HOST}
+# are replaced from environment variables (nginx's own $variables are left alone).
+#
+#   docker-compose : BACKEND_URL=http://bff:8080                    BACKEND_HOST=bff            (image defaults)
+#   Azure          : BACKEND_URL=https://bff.internal.<env-domain>  BACKEND_HOST=bff.internal.<env-domain>
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Gzip
+    gzip on;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml image/svg+xml;
+
+    # Cache static assets
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # Proxy /api requests to the backend service
+    location /api/ {
+        proxy_pass         ${BACKEND_URL};
+        proxy_http_version 1.1;
+        # Azure Container Apps routes by Host header and uses TLS with SNI between apps,
+        # so the backend's own host name must be sent (harmless for plain http).
+        proxy_set_header   Host              ${BACKEND_HOST};
+        proxy_ssl_server_name on;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
+    # SPA fallback — all routes serve index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Security headers
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-Content-Type-Options "nosniff";
+    add_header Referrer-Policy "strict-origin-when-cross-origin";
+}
